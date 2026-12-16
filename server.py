@@ -12,8 +12,24 @@ def get_cookie_file():
     raw_cookies = os.environ.get("YT_COOKIES", "").strip()
     if not raw_cookies:
         return None
+
+    lines = ["# Netscape HTTP Cookie File", ""]
+    for raw_line in raw_cookies.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 7:
+            continue
+        domain = parts[0].strip().lstrip(".").lower()
+        if "youtube.com" in domain:
+            lines.append("\t".join(parts[:7]))
+
+    if len(lines) <= 2:
+        return None
+
     with open(COOKIE_FILE, "w", encoding="utf-8") as f:
-        f.write(raw_cookies)
+        f.write("\n".join(lines) + "\n")
     return COOKIE_FILE
 
 def format_dur(sec):
