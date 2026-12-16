@@ -26,6 +26,8 @@ def search():
     if not query:
         return jsonify([])
 
+    base_url = request.host_url.rstrip("/")
+
     ydl_opts = {
         "quiet": True,
         "no_warnings": True,
@@ -56,7 +58,7 @@ def search():
                     "baseArtist": f"{channel} • {dur_text}",
                     "icon": "🎵",
                     "cover": cover,
-                    "url": f"http://127.0.0.1:5000/stream?id={vid}",
+                    "url": f"{base_url}/stream?id={vid}",
                     "isOffline": False
                 })
             return jsonify(results)
