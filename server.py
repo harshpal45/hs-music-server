@@ -6,6 +6,16 @@ import os
 app = Flask(__name__)
 CORS(app)
 
+COOKIE_FILE = "/tmp/cookies.txt"
+
+def get_cookie_file():
+    raw_cookies = os.environ.get("YT_COOKIES", "").strip()
+    if not raw_cookies:
+        return None
+    with open(COOKIE_FILE, "w", encoding="utf-8") as f:
+        f.write(raw_cookies)
+    return COOKIE_FILE
+
 def format_dur(sec):
     if not sec:
         return "Full"
@@ -71,12 +81,16 @@ def stream():
     if not vid:
         return "Missing ID", 400
 
+    cookie_path = get_cookie_file()
+
     ydl_opts = {
         "quiet": True,
         "no_warnings": True,
         "format": "bestaudio[ext=m4a]/bestaudio/best",
         "noplaylist": True,
     }
+    if cookie_path:
+        ydl_opts["cookiefile"] = cookie_path
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
