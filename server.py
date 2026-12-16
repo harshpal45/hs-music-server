@@ -18,12 +18,38 @@ def get_cookie_file():
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
+        if "\t" not in line and "\\t" in line:
+            line = line.replace("\\t", "\t")
         parts = line.split("\t")
         if len(parts) < 7:
             continue
-        domain = parts[0].strip().lstrip(".").lower()
-        if "youtube.com" in domain:
-            lines.append("\t".join(parts[:7]))
+
+        domain = parts[0].strip()
+        flag = parts[1].strip().upper()
+        path = parts[2].strip() or "/"
+        secure = parts[3].strip().upper()
+        expiry = parts[4].strip()
+        name = parts[5].strip()
+        value = "\t".join(parts[6:]).strip()
+
+        clean_domain = domain.lstrip(".").lower()
+        if "youtube.com" not in clean_domain or not name:
+            continue
+
+        if flag not in ("TRUE", "FALSE"):
+            flag = "TRUE" if domain.startswith(".") else "FALSE"
+
+        if flag == "FALSE" and domain.startswith("."):
+            domain = clean_domain
+        elif flag == "TRUE" and not domain.startswith("."):
+            domain = "." + clean_domain
+
+        if secure not in ("TRUE", "FALSE"):
+            secure = "TRUE"
+        if not expiry.isdigit():
+            expiry = "0"
+
+        lines.append("\t".join([domain, flag, path, secure, expiry, name, value]))
 
     if len(lines) <= 2:
         return None
@@ -91,30 +117,40 @@ def search():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
-@app.route("/stream")
-def stream():
-    vid = request.args.get("id", "").strip()
-    if not vid:
-        return "Missing ID", 400
-
-    cookie_path = get_cookie_file()
-
+def extract_stream_info(vid, use_cookies=True):
     ydl_opts = {
         "quiet": True,
         "no_warnings": True,
         "format": "bestaudio[ext=m4a]/bestaudio/best",
         "noplaylist": True,
     }
-    if cookie_path:
-        ydl_opts["cookiefile"] = cookie_path
+    if use_cookies:
+        cookie_path = get_cookie_file()
+        if cookie_path:
+            ydl_opts["cookiefile"] = cookie_path
+
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        return ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
+
+@app.route("/stream")
+def stream():
+    vid = request.args.get("id", "").strip()
+    if not vid:
+        return "Missing ID", 400
 
     try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
-            audio_url = info.get("url")
-            if not audio_url:
-                return "Audio stream nahi mila", 404
-            return redirect(audio_url, code=302)
+        try:
+            info = extract_stream_info(vid, use_cookies=True)
+        except Exception as cookie_err:
+            if "cookie" in str(cookie_err).lower() or "netscape" in str(cookie_err).lower():
+                info = extract_stream_info(vid, use_cookies=False)
+            else:
+                raise
+
+        audio_url = info.get("url")
+        if not audio_url:
+            return "Audio stream nahi mila", 404
+        return redirect(audio_url, code=302)
     except Exception as e:
         return str(e), 500
 
