@@ -1,6 +1,7 @@
 from flask import Flask, request, jsonify, redirect
 from flask_cors import CORS
-import yt_dlp import os
+import yt_dlp
+import os
 
 app = Flask(__name__)
 CORS(app)
