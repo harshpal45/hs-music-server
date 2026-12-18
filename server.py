@@ -33,7 +33,7 @@ def get_cookie_file():
         value = "\t".join(parts[6:]).strip()
 
         clean_domain = domain.lstrip(".").lower()
-        if "youtube.com" not in clean_domain or not name:
+        if not any(d in clean_domain for d in ("youtube.com", "googlevideo.com", "youtube-nocookie.com")) or not name:
             continue
 
         if flag not in ("TRUE", "FALSE"):
@@ -69,6 +69,7 @@ def format_dur(sec):
     return f"{m}:{s:02d}"
 
 @app.route("/ping")
+@app.route("/")
 def ping():
     return jsonify({"status": "ok"})
 
@@ -117,12 +118,27 @@ def search():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
-def extract_stream_info(vid, use_cookies=True):
+def pick_audio_url(info):
+    if not info:
+        return None
+    if info.get("url"):
+        return info["url"]
+    for fmt in reversed(info.get("formats") or []):
+        if fmt.get("url") and fmt.get("acodec") != "none":
+            return fmt["url"]
+    return None
+
+def extract_stream_info(vid, use_cookies=True, player_clients=None):
     ydl_opts = {
         "quiet": True,
         "no_warnings": True,
         "format": "bestaudio[ext=m4a]/bestaudio/best",
         "noplaylist": True,
+        "extractor_args": {
+            "youtube": {
+                "player_client": player_clients or ["android", "web_safari", "tv_embedded"]
+            }
+        },
     }
     if use_cookies:
         cookie_path = get_cookie_file()
@@ -138,21 +154,23 @@ def stream():
     if not vid:
         return "Missing ID", 400
 
-    try:
-        try:
-            info = extract_stream_info(vid, use_cookies=True)
-        except Exception as cookie_err:
-            if "cookie" in str(cookie_err).lower() or "netscape" in str(cookie_err).lower():
-                info = extract_stream_info(vid, use_cookies=False)
-            else:
-                raise
+    attempts = [
+        (True, ["android", "web_safari", "tv_embedded"]),
+        (False, ["android", "tv_embedded"]),
+        (False, ["web"]),
+    ]
 
-        audio_url = info.get("url")
-        if not audio_url:
-            return "Audio stream nahi mila", 404
-        return redirect(audio_url, code=302)
-    except Exception as e:
-        return str(e), 500
+    last_err = None
+    for use_cookies, clients in attempts:
+        try:
+            info = extract_stream_info(vid, use_cookies=use_cookies, player_clients=clients)
+            audio_url = pick_audio_url(info)
+            if audio_url:
+                return redirect(audio_url, code=302)
+        except Exception as e:
+            last_err = e
+
+    return str(last_err or "Audio stream nahi mila"), 500
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
